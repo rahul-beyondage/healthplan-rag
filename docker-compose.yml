@@ -1,0 +1,58 @@
+version: '3.8'
+
+services:
+  # PostgreSQL for production biobank data
+  postgres:
+    image: postgres:16-alpine
+    container_name: healthplan-postgres
+    environment:
+      POSTGRES_USER: healthplan
+      POSTGRES_PASSWORD: healthplan_secure_password
+      POSTGRES_DB: biobank
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U healthplan -d biobank"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Redis for production parent document store
+  redis:
+    image: redis:7-alpine
+    container_name: healthplan-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    command: redis-server --appendonly yes
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # The RAG API service
+  api:
+    build: .
+    container_name: healthplan-api
+    ports:
+      - "8000:8000"
+    environment:
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - DATABASE_URL=postgresql://healthplan:healthplan_secure_password@postgres:5432/biobank
+      - REDIS_URL=redis://redis:6379
+    volumes:
+      - ./data:/app/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+volumes:
+  postgres_data:
+  redis_data:
+
